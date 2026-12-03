@@ -6,11 +6,6 @@
  * Copyright (c) 2021-present Kaleidos INC
  */
 
-declare module 'taiga-html-editor/packages/ckeditor5-build-classic/build/ckeditor' {
-  const content: any;
-	export default content;
-}
-
 declare module '@ckeditor/ckeditor5-inspector' {
   const content: any;
 	export default content;
@@ -19,4 +14,9 @@ declare module '@ckeditor/ckeditor5-inspector' {
 declare module 'imurmurhash' {
   const content: any;
 	export default content;
+}
+
+declare module '*ckeditor5-bundle.js' {
+  const content: any;
+  export default content;
 }

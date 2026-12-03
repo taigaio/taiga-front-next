@@ -16,10 +16,82 @@ import {
   Output,
   EventEmitter,
 } from '@angular/core';
-import ClassicEditor from 'taiga-html-editor/packages/ckeditor5-build-classic/build/ckeditor';
+import { createAttachFilePlugin } from './plugins/attach-file';
+import { createMentionCustomizationPlugin } from './plugins/mention-customization';
 import emojis from './emoji.json';
 import languages from './languages.json';
 import { UploadAdapterService } from '@/app/commons/text-editor/upload-adapter.service';
+
+// `ckeditor5` and its dependency tree use current ESM/syntax this project's
+// old webpack 4 toolchain can't parse (see scripts/bundle-ckeditor5.js).
+// The pre-bundled, self-contained output is loaded at runtime via a plain
+// dynamic import that webpack is told to leave alone, so the browser's own
+// ESM loader runs it directly. Taiga versions its runtime-loaded assets
+// under `window._version` (see taiga-front's app-loader), so this bundle
+// does the same for correct cache-busting on redeploy, matching
+// `elements.js` itself.
+function assetsBase(): string {
+  const version = (window as any)._version;
+  return version ? `/${version}/assets/ckeditor5` : '/assets/ckeditor5';
+}
+
+function loadCkeditor5(): Promise<any> {
+  return import(/* webpackIgnore: true */ `${assetsBase()}/ckeditor5-bundle.js`);
+}
+
+let cssLoaded = false;
+function loadCkeditor5Css() {
+  if (cssLoaded) {
+    return;
+  }
+  cssLoaded = true;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `${assetsBase()}/ckeditor5.css`;
+  document.head.appendChild(link);
+}
+
+// Full plugin/toolbar parity with taiga-html-editor's old custom CKEditor5
+// build (packages/ckeditor5-build-classic/src/ckeditor.js), minus the CKFinder
+// upload backend (CKFinder, UploadAdapter, EasyImage, CloudServices): Taiga
+// never used CKFinder's storage, it always overrides FileRepository with its
+// own UploadAdapterService via extraPlugins below, so that backend was dead
+// weight.
+function getEditorPlugins(ck: any) {
+  return [
+    ck.Alignment,
+    ck.Essentials,
+    ck.Autoformat,
+    ck.Bold,
+    ck.Italic,
+    ck.BlockQuote,
+    ck.Heading,
+    ck.Image,
+    ck.ImageStyle,
+    ck.ImageToolbar,
+    ck.ImageUpload,
+    ck.Indent,
+    ck.Link,
+    ck.List,
+    ck.Paragraph,
+    ck.PasteFromOffice,
+    ck.Table,
+    ck.TableToolbar,
+    ck.TextTransformation,
+    ck.Strikethrough,
+    ck.Code,
+    ck.CodeBlock,
+    ck.Mention,
+    createMentionCustomizationPlugin(ck),
+    ck.RemoveFormat,
+    createAttachFilePlugin(ck),
+    ck.TodoList,
+    ck.HorizontalLine,
+    ck.ImageInsert,
+    ck.LinkImage,
+    ck.TextPartLanguage,
+  ];
+}
 
 // When changing this, remember to also change in the ckeditor repo
 const DEFAULT_CKEDITOR_LAN = 'en';
@@ -117,7 +189,48 @@ export class HtmlEditorComponent implements AfterViewInit {
       };
     }
 
-    ClassicEditor.create(this.el.nativeElement, {
+    loadCkeditor5().then((ck: any) => {
+      loadCkeditor5Css();
+      this.createEditor(ck, uploadAdapterPlugin);
+    });
+  }
+
+  private createEditor(ck: any, uploadAdapterPlugin: (editor: any) => void) {
+    ck.ClassicEditor.create(this.el.nativeElement, {
+      plugins: getEditorPlugins(ck),
+      alignment: {
+        options: ['left', 'right'],
+      },
+      toolbar: {
+        items: [
+          'heading',
+          '|',
+          'bold',
+          'italic',
+          'strikethrough',
+          'link',
+          'todoList',
+          'bulletedList',
+          'numberedList',
+          'alignment',
+          '|',
+          'imageInsert',
+          'blockQuote',
+          'insertTable',
+          'codeBlock',
+          'removeFormat',
+          'horizontalLine',
+          'undo',
+          'redo',
+          'textPartLanguage',
+        ],
+      },
+      image: {
+        toolbar: ['imageTextAlternative', '|', 'linkImage'],
+      },
+      table: {
+        contentToolbar: ['tableColumn', 'tableRow'],
+      },
       placeholder: this.placeholder,
       language: {
         content: this.lan,
