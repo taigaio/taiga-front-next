@@ -7,11 +7,24 @@
  */
 
 // Ported from taiga-html-editor (packages/ckeditor5-build-classic/plugins/mention-customization.js)
-// onto the current, maintained `ckeditor5` package. Logic unchanged; only the
-// import paths moved to the unified package's named exports. `ckeditor5` is
-// loaded at runtime (see html-editor.component.ts), so this plugin class is
-// built from the loaded module's `Plugin`/`MouseObserver` rather than a
-// static import.
+// onto the current, maintained `ckeditor5` package. Logic unchanged except
+// for rejecting non-http(s) mention URLs (e.g. `javascript:`), which the
+// original let through into both the rendered href and `window.open`. Import
+// paths moved to the unified package's named exports. `ckeditor5` is loaded
+// at runtime (see html-editor.component.ts), so this plugin class is built
+// from the loaded module's `Plugin`/`MouseObserver` rather than a static
+// import.
+function isSafeUrl(url: any): boolean {
+  if (typeof url !== 'string') {
+    return false;
+  }
+  try {
+    return ['http:', 'https:'].includes(new URL(url, window.location.href).protocol);
+  } catch {
+    return false;
+  }
+}
+
 export function createMentionCustomizationPlugin(ck: any) {
   return class MentionCustomization extends ck.Plugin {
   init() {
@@ -32,10 +45,11 @@ export function createMentionCustomizationPlugin(ck: any) {
       model: {
         key: 'mention',
         value: (viewItem: any) => {
+          const href = viewItem.getAttribute('href');
           return (editor.plugins.get('Mention') as any).toMentionAttribute(
             viewItem,
             {
-              link: viewItem.getAttribute('href'),
+              link: isSafeUrl(href) ? href : null,
             }
           );
         },
@@ -61,13 +75,25 @@ export function createMentionCustomizationPlugin(ck: any) {
               id: modelAttributeValue.uid,
             }
           );
-        } else {
+        } else if (isSafeUrl(modelAttributeValue.link)) {
           return writer.createAttributeElement(
             'a',
             {
               class: 'mention',
               href: modelAttributeValue.link,
               target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            {
+              priority: 20,
+              id: modelAttributeValue.uid,
+            }
+          );
+        } else {
+          return writer.createAttributeElement(
+            'span',
+            {
+              class: 'mention',
             },
             {
               priority: 20,
@@ -87,7 +113,10 @@ export function createMentionCustomizationPlugin(ck: any) {
         .find((ancestor: any) => this.isMentionLink(ancestor));
 
       if (mention) {
-        window.open((mention as any).getAttribute('href'));
+        const href = (mention as any).getAttribute('href');
+        if (isSafeUrl(href)) {
+          window.open(href, '_blank', 'noopener,noreferrer');
+        }
       }
     });
   }
@@ -96,7 +125,7 @@ export function createMentionCustomizationPlugin(ck: any) {
     return (
       node.is('attributeElement') &&
       node.hasClass('mention') &&
-      node.getAttribute('href')
+      isSafeUrl(node.getAttribute('href'))
     );
   }
   };
